@@ -3,3 +3,8 @@
 /completos/
 /db.sqlite3
 /main.py
+db.sqlite3
+__pycache__/
+*.pyc
+.venv/
+.env
