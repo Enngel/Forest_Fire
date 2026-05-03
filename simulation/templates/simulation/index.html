@@ -1,0 +1,1166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulación Drossel–Schwabl · Incendios Forestales</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet" />
+  <style>
+
+    :root {
+      --bg-primary:    #0a0c10;
+      --bg-secondary:  #111520;
+      --bg-card:       #161b27;
+      --bg-card-hover: #1c2233;
+      --border:        #232b3e;
+      --border-light:  #2e3a54;
+
+      --text-primary:  #e8edf5;
+      --text-secondary:#8a9ab8;
+      --text-muted:    #4a5570;
+
+      --accent-blue:   #3b82f6;
+      --accent-cyan:   #06b6d4;
+      --accent-green:  #22c55e;
+      --accent-orange: #f97316;
+      --accent-red:    #ef4444;
+      --accent-amber:  #f59e0b;
+
+      --canvas-empty:  #0d1117;
+      --canvas-tree:   #16a34a;
+      --canvas-fire:   #f97316;
+
+      --font-mono: 'Space Mono', monospace;
+      --font-sans: 'DM Sans', sans-serif;
+
+      --radius: 6px;
+      --radius-lg: 10px;
+      --transition: 180ms ease;
+    }
+
+    /* ================================================================
+       RESET & BASE
+       ================================================================ */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--bg-primary);
+      color: var(--text-primary);
+      min-height: 100vh;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+
+    .app-header {
+      border-bottom: 1px solid var(--border);
+      padding: 16px 32px;
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: var(--bg-secondary);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(8px);
+    }
+
+    .app-header .logo {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .flame-icon {
+      width: 28px;
+      height: 28px;
+      background: linear-gradient(135deg, var(--accent-orange), var(--accent-red));
+      border-radius: 50% 50% 50% 20% / 60% 60% 40% 40%;
+      animation: flicker 2.4s ease-in-out infinite;
+    }
+
+    @keyframes flicker {
+      0%, 100% { transform: scaleY(1) scaleX(1); opacity: 1; }
+      30%       { transform: scaleY(1.08) scaleX(0.95); opacity: 0.9; }
+      60%       { transform: scaleY(0.94) scaleX(1.04); opacity: 1; }
+    }
+
+    .app-header h1 {
+      font-family: var(--font-mono);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--text-primary);
+    }
+
+    .app-header .subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      letter-spacing: 0.04em;
+    }
+
+    .header-spacer { flex: 1; }
+
+    .status-badge {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 10px;
+      border-radius: 20px;
+      border: 1px solid var(--border-light);
+      color: var(--text-secondary);
+      transition: all var(--transition);
+    }
+
+    .status-badge.active {
+      border-color: var(--accent-green);
+      color: var(--accent-green);
+      background: rgba(34, 197, 94, 0.08);
+    }
+
+    .main-layout {
+      display: grid;
+      grid-template-columns: 320px 1fr;
+      height: calc(100vh - 61px);
+    }
+
+    /* ================================================================
+       SIDEBAR
+       ================================================================ */
+    .sidebar {
+      border-right: 1px solid var(--border);
+      background: var(--bg-secondary);
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 0;
+    }
+
+    .sidebar::-webkit-scrollbar { width: 4px; }
+    .sidebar::-webkit-scrollbar-track { background: transparent; }
+    .sidebar::-webkit-scrollbar-thumb { background: var(--border-light); border-radius: 2px; }
+
+    .sidebar-section {
+      padding: 20px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .sidebar-section:last-child { border-bottom: none; }
+
+    .section-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      margin-bottom: 14px;
+    }
+
+    /* ================================================================
+       FORM CONTROLS
+       ================================================================ */
+    .form-group {
+      margin-bottom: 12px;
+    }
+
+    .form-group label {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--text-secondary);
+      margin-bottom: 6px;
+      font-family: var(--font-mono);
+    }
+
+    .form-group label .val {
+      color: var(--accent-cyan);
+      font-weight: 700;
+    }
+
+    .form-group input[type="range"] {
+      -webkit-appearance: none;
+      width: 100%;
+      height: 3px;
+      background: var(--border-light);
+      border-radius: 2px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    .form-group input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      width: 14px;
+      height: 14px;
+      background: var(--accent-blue);
+      border-radius: 50%;
+      cursor: pointer;
+      transition: background var(--transition);
+      box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2);
+    }
+
+    .form-group input[type="range"]::-webkit-slider-thumb:hover {
+      background: var(--accent-cyan);
+    }
+
+    .form-group input[type="number"],
+    .form-group input[type="text"] {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 8px 12px;
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      outline: none;
+      transition: border-color var(--transition);
+    }
+
+    .form-group input[type="number"]:focus,
+    .form-group input[type="text"]:focus {
+      border-color: var(--accent-blue);
+    }
+
+    /* ================================================================
+       BUTTONS
+       ================================================================ */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 14px;
+      border-radius: var(--radius);
+      border: 1px solid transparent;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      cursor: pointer;
+      transition: all var(--transition);
+      white-space: nowrap;
+    }
+
+    .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+
+    .btn-primary {
+      background: var(--accent-blue);
+      color: #fff;
+    }
+    .btn-primary:hover:not(:disabled) { background: #2563eb; }
+
+    .btn-success {
+      background: rgba(34, 197, 94, 0.12);
+      border-color: var(--accent-green);
+      color: var(--accent-green);
+    }
+    .btn-success:hover:not(:disabled) { background: rgba(34, 197, 94, 0.22); }
+
+    .btn-warning {
+      background: rgba(249, 115, 22, 0.12);
+      border-color: var(--accent-orange);
+      color: var(--accent-orange);
+    }
+    .btn-warning:hover:not(:disabled) { background: rgba(249, 115, 22, 0.22); }
+
+    .btn-danger {
+      background: rgba(239, 68, 68, 0.1);
+      border-color: var(--accent-red);
+      color: var(--accent-red);
+    }
+    .btn-danger:hover:not(:disabled) { background: rgba(239, 68, 68, 0.2); }
+
+    .btn-ghost {
+      background: transparent;
+      border-color: var(--border-light);
+      color: var(--text-secondary);
+    }
+    .btn-ghost:hover:not(:disabled) {
+      border-color: var(--accent-blue);
+      color: var(--accent-blue);
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+
+    /* ================================================================
+       STATS
+       ================================================================ */
+    .stat-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .stat-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 10px 12px;
+      transition: border-color var(--transition);
+    }
+
+    .stat-item:hover { border-color: var(--border-light); }
+
+    .stat-label {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      color: var(--text-muted);
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1;
+    }
+
+    .stat-value.cyan  { color: var(--accent-cyan); }
+    .stat-value.green { color: var(--accent-green); }
+    .stat-value.orange{ color: var(--accent-orange); }
+    .stat-value.blue  { color: var(--accent-blue); }
+
+    /* ================================================================
+       LEGEND
+       ================================================================ */
+    .legend {
+      display: flex;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    /* ================================================================
+       HISTOGRAM
+       ================================================================ */
+    .histogram-wrap {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px;
+      min-height: 80px;
+    }
+
+    .histogram-bars {
+      display: flex;
+      align-items: flex-end;
+      gap: 2px;
+      height: 60px;
+    }
+
+    .hist-bar {
+      flex: 1;
+      background: var(--accent-orange);
+      border-radius: 2px 2px 0 0;
+      opacity: 0.8;
+      transition: height 0.3s ease;
+      min-width: 3px;
+    }
+
+    .histogram-empty {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 60px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    /* ================================================================
+       WEATHER
+       ================================================================ */
+    .weather-result {
+      display: none;
+      background: var(--bg-card);
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius);
+      padding: 12px;
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .weather-result.visible { display: block; }
+
+    .weather-row {
+      display: flex;
+      justify-content: space-between;
+      color: var(--text-secondary);
+      margin-bottom: 4px;
+    }
+
+    .weather-row span:last-child { color: var(--accent-cyan); }
+
+    .weather-suggestion {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      color: var(--accent-green);
+    }
+
+    /* ================================================================
+       TOAST NOTIFICATIONS
+       ================================================================ */
+    .toast-container {
+      position: fixed;
+      bottom: 24px;
+      right: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 1000;
+      pointer-events: none;
+    }
+
+    .toast {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      padding: 10px 16px;
+      border-radius: var(--radius);
+      border-left: 3px solid var(--accent-blue);
+      background: var(--bg-card);
+      color: var(--text-primary);
+      animation: toast-in 0.25s ease forwards;
+      max-width: 320px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
+    }
+
+    .toast.success { border-left-color: var(--accent-green); }
+    .toast.error   { border-left-color: var(--accent-red); }
+    .toast.warning { border-left-color: var(--accent-amber); }
+
+    @keyframes toast-in {
+      from { transform: translateX(20px); opacity: 0; }
+      to   { transform: translateX(0); opacity: 1; }
+    }
+
+    /* ================================================================
+       MAIN CANVAS AREA
+       ================================================================ */
+    .canvas-area {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-primary);
+      overflow: hidden;
+    }
+
+    .canvas-toolbar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-secondary);
+      flex-wrap: wrap;
+    }
+
+    .canvas-wrapper {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    #sim-canvas {
+      border: 1px solid var(--border-light);
+      border-radius: var(--radius);
+      image-rendering: pixelated;
+      max-width: 100%;
+      max-height: 100%;
+      box-shadow: 0 0 40px rgba(249, 115, 22, 0.05);
+    }
+
+    .canvas-placeholder {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      text-align: center;
+    }
+
+    .canvas-placeholder .big-icon {
+      font-size: 48px;
+      opacity: 0.3;
+    }
+
+    /* ================================================================
+       LOADING SPINNER
+       ================================================================ */
+    .spinner {
+      display: inline-block;
+      width: 14px;
+      height: 14px;
+      border: 2px solid var(--border-light);
+      border-top-color: var(--accent-blue);
+      border-radius: 50%;
+      animation: spin 0.7s linear infinite;
+      flex-shrink: 0;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loading-overlay {
+      display: none;
+      position: absolute;
+      inset: 0;
+      background: rgba(10, 12, 16, 0.6);
+      align-items: center;
+      justify-content: center;
+      backdrop-filter: blur(2px);
+      border-radius: var(--radius);
+      z-index: 10;
+    }
+
+    .loading-overlay.active { display: flex; }
+
+    /* ================================================================
+       SPEED CONTROL
+       ================================================================ */
+    .speed-control {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .speed-control select {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 4px 8px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    /* ================================================================
+       RESPONSIVE
+       ================================================================ */
+    @media (max-width: 900px) {
+      .main-layout {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto 1fr;
+        height: auto;
+      }
+      .sidebar {
+        border-right: none;
+        border-bottom: 1px solid var(--border);
+        max-height: 60vh;
+      }
+      .canvas-area { min-height: 50vh; }
+    }
+
+    /* ================================================================
+       MISC
+       ================================================================ */
+    .divider {
+      height: 1px;
+      background: var(--border);
+      margin: 4px 0;
+    }
+
+    .text-muted { color: var(--text-muted); font-size: 11px; }
+    .font-mono  { font-family: var(--font-mono); }
+
+    .steps-input-wrap {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .steps-input-wrap input {
+      width: 64px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 5px 8px;
+      color: var(--accent-cyan);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      outline: none;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ================================================================
+       HEADER
+       ================================================================ -->
+  <header class="app-header">
+    <div class="logo">
+      <div class="flame-icon"></div>
+      <div>
+        <h1>DROSSEL–SCHWABL</h1>
+        <div class="subtitle">Simulación de Incendios Forestales</div>
+      </div>
+    </div>
+    <div class="header-spacer"></div>
+    <div id="status-badge" class="status-badge">Sin simulación</div>
+  </header>
+
+  <!-- ================================================================
+       MAIN LAYOUT
+       ================================================================ -->
+  <div class="main-layout">
+
+    <!-- ============================================================
+         SIDEBAR
+         ============================================================ -->
+    <aside class="sidebar">
+
+      <!-- NUEVA SIMULACIÓN -->
+      <div class="sidebar-section">
+        <div class="section-label">Nueva Simulación</div>
+
+        <div class="form-group">
+          <label>
+            Tamaño de cuadrícula
+            <span class="val" id="size-val">80</span>
+          </label>
+          <input type="range" id="size" min="20" max="200" value="80" step="5"
+                 oninput="document.getElementById('size-val').textContent=this.value" />
+        </div>
+
+        <div class="form-group">
+          <label>
+            p — Crecimiento
+            <span class="val" id="p-create-val">0.050</span>
+          </label>
+          <input type="range" id="p-create" min="0.001" max="0.3" value="0.05" step="0.001"
+                 oninput="document.getElementById('p-create-val').textContent=parseFloat(this.value).toFixed(3)" />
+        </div>
+
+        <div class="form-group">
+          <label>
+            f — Rayo
+            <span class="val" id="f-create-val">0.001</span>
+          </label>
+          <input type="range" id="f-create" min="0.0001" max="0.02" value="0.001" step="0.0001"
+                 oninput="document.getElementById('f-create-val').textContent=parseFloat(this.value).toFixed(4)" />
+        </div>
+
+        <button class="btn btn-primary" style="width:100%" onclick="createSimulation()">
+          ▶ Crear simulación
+        </button>
+      </div>
+
+      <!-- CONTROLES DE EJECUCIÓN -->
+      <div class="sidebar-section">
+        <div class="section-label">Control de Ejecución</div>
+
+        <div class="btn-group" style="margin-bottom:10px">
+          <div class="steps-input-wrap">
+            <span class="font-mono text-muted" style="font-size:11px">Pasos:</span>
+            <input type="number" id="steps-input" value="1" min="1" max="1000" />
+          </div>
+          <button class="btn btn-ghost" id="btn-step" onclick="doStep()" disabled>
+            →  Paso
+          </button>
+        </div>
+
+        <div class="btn-group" style="margin-bottom:10px">
+          <button class="btn btn-success" id="btn-auto" onclick="toggleAuto()" disabled>
+            ⟳ Auto
+          </button>
+          <div class="speed-control">
+            <span>Vel:</span>
+            <select id="speed-select" onchange="updateAutoSpeed()">
+              <option value="2000">Lento</option>
+              <option value="800" selected>Normal</option>
+              <option value="300">Rápido</option>
+              <option value="80">Máx</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="divider"></div>
+
+        <!-- MODIFICAR p y f EN CALIENTE -->
+        <div style="margin-top:10px">
+          <div class="form-group">
+            <label>
+              p (en vivo)
+              <span class="val" id="p-live-val">—</span>
+            </label>
+            <input type="range" id="p-live" min="0.001" max="0.3" value="0.05" step="0.001"
+                   oninput="document.getElementById('p-live-val').textContent=parseFloat(this.value).toFixed(3)"
+                   onchange="patchSimulation()" disabled />
+          </div>
+          <div class="form-group">
+            <label>
+              f (en vivo)
+              <span class="val" id="f-live-val">—</span>
+            </label>
+            <input type="range" id="f-live" min="0.0001" max="0.02" value="0.001" step="0.0001"
+                   oninput="document.getElementById('f-live-val').textContent=parseFloat(this.value).toFixed(4)"
+                   onchange="patchSimulation()" disabled />
+          </div>
+        </div>
+
+        <button class="btn btn-danger" id="btn-delete" onclick="deleteSimulation()" disabled style="width:100%;margin-top:4px">
+          ✕ Eliminar simulación
+        </button>
+      </div>
+
+      <!-- ESTADÍSTICAS -->
+      <div class="sidebar-section">
+        <div class="section-label">Estadísticas</div>
+        <div class="stat-grid">
+          <div class="stat-item">
+            <div class="stat-label">Pasos</div>
+            <div class="stat-value cyan" id="stat-steps">—</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">Densidad árboles</div>
+            <div class="stat-value green" id="stat-density">—</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">Tipos incendio</div>
+            <div class="stat-value orange" id="stat-fires">—</div>
+          </div>
+          <div class="stat-item">
+            <div class="stat-label">Tamaño máx.</div>
+            <div class="stat-value blue" id="stat-maxfire">—</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- HISTOGRAMA -->
+      <div class="sidebar-section">
+        <div class="section-label">Histograma de Incendios</div>
+        <div class="histogram-wrap">
+          <div class="histogram-empty" id="hist-empty">Sin datos aún</div>
+          <div class="histogram-bars" id="hist-bars" style="display:none"></div>
+        </div>
+        <div class="text-muted" style="margin-top:6px">Distribución ley de potencia</div>
+      </div>
+
+      <!-- LEYENDA -->
+      <div class="sidebar-section">
+        <div class="section-label">Leyenda</div>
+        <div class="legend">
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#0d1117;border:1px solid #232b3e"></div>
+            Vacía (0)
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#16a34a"></div>
+            Árbol (1)
+          </div>
+          <div class="legend-item">
+            <div class="legend-dot" style="background:#f97316"></div>
+            Fuego (2)
+          </div>
+        </div>
+      </div>
+
+      <!-- TIEMPO METEOROLÓGICO -->
+      <div class="sidebar-section">
+        <div class="section-label">Datos Meteorológicos</div>
+        <div class="form-group">
+          <input type="text" id="weather-city" placeholder="Ciudad (ej: Madrid)" />
+        </div>
+        <button class="btn btn-ghost" style="width:100%" onclick="fetchWeather()" id="btn-weather">
+          ⛅ Obtener parámetros
+        </button>
+        <div class="weather-result" id="weather-result"></div>
+      </div>
+
+    </aside>
+
+    <!-- ============================================================
+         CANVAS AREA
+         ============================================================ -->
+    <main class="canvas-area">
+      <div class="canvas-toolbar">
+        <span class="font-mono text-muted" style="font-size:11px" id="sim-id-label">ID: —</span>
+        <span class="font-mono text-muted" style="font-size:11px" id="canvas-size-label">—</span>
+        <div style="flex:1"></div>
+        <span class="font-mono text-muted" style="font-size:11px" id="render-fps">FPS: —</span>
+      </div>
+
+      <div class="canvas-wrapper" id="canvas-wrapper">
+        <div class="canvas-placeholder" id="canvas-placeholder">
+          <div class="big-icon">🌲</div>
+          <div>Crea una simulación para comenzar</div>
+          <div class="text-muted">Configura los parámetros en el panel izquierdo</div>
+        </div>
+        <canvas id="sim-canvas" style="display:none"></canvas>
+        <div class="loading-overlay" id="loading-overlay">
+          <div class="spinner"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Toast container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- ================================================================
+       JAVASCRIPT
+       ================================================================ -->
+  <script>
+    'use strict';
+
+    // ----------------------------------------------------------------
+    // STATE
+    // ----------------------------------------------------------------
+    let currentSimId = null;
+    let autoInterval  = null;
+    let autoRunning   = false;
+    let lastRenderTime = 0;
+
+    // ----------------------------------------------------------------
+    // TOAST NOTIFICATIONS
+    // ----------------------------------------------------------------
+    function toast(message, type = 'info') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      el.className = `toast ${type}`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 3000);
+    }
+
+    // ----------------------------------------------------------------
+    // LOADING STATE
+    // ----------------------------------------------------------------
+    function setLoading(active) {
+      document.getElementById('loading-overlay').classList.toggle('active', active);
+    }
+
+    // ----------------------------------------------------------------
+    // CANVAS RENDERING
+    // ----------------------------------------------------------------
+    const COLORS = {
+      0: '#0d1117',   // Vacía
+      1: '#16a34a',   // Árbol
+      2: '#f97316',   // Fuego
+    };
+
+    function renderGrid(grid) {
+      const canvas = document.getElementById('sim-canvas');
+      const n = grid.length;
+      const wrapper = document.getElementById('canvas-wrapper');
+      const maxSize = Math.min(wrapper.clientWidth - 48, wrapper.clientHeight - 48, 700);
+      const cellSize = Math.max(1, Math.floor(maxSize / n));
+      const canvasSize = cellSize * n;
+
+      canvas.width  = canvasSize;
+      canvas.height = canvasSize;
+      canvas.style.display = 'block';
+      document.getElementById('canvas-placeholder').style.display = 'none';
+
+      const ctx = canvas.getContext('2d');
+      for (let r = 0; r < n; r++) {
+        for (let c = 0; c < n; c++) {
+          ctx.fillStyle = COLORS[grid[r][c]] || '#0d1117';
+          ctx.fillRect(c * cellSize, r * cellSize, cellSize, cellSize);
+        }
+      }
+
+      const now = performance.now();
+      if (lastRenderTime) {
+        const fps = Math.round(1000 / (now - lastRenderTime));
+        document.getElementById('render-fps').textContent = `FPS: ${fps}`;
+      }
+      lastRenderTime = now;
+    }
+
+    // ----------------------------------------------------------------
+    // UPDATE UI FROM SIMULATION DATA
+    // ----------------------------------------------------------------
+    function updateUI(data) {
+      renderGrid(data.grid);
+
+      document.getElementById('stat-steps').textContent   = data.steps;
+      document.getElementById('stat-density').textContent = (data.tree_density * 100).toFixed(1) + '%';
+
+      const hist = data.fire_histogram || {};
+      const keys = Object.keys(hist).map(Number).sort((a, b) => a - b);
+      document.getElementById('stat-fires').textContent   = keys.length;
+      document.getElementById('stat-maxfire').textContent = keys.length ? Math.max(...keys) : '—';
+
+      updateHistogram(hist, keys);
+      document.getElementById('sim-id-label').textContent = `ID: ${data.id.slice(0, 8)}…`;
+      document.getElementById('canvas-size-label').textContent = `${data.size}×${data.size} · p=${data.p} · f=${data.f}`;
+
+      document.getElementById('p-live').value = data.p;
+      document.getElementById('p-live-val').textContent = parseFloat(data.p).toFixed(3);
+      document.getElementById('f-live').value = data.f;
+      document.getElementById('f-live-val').textContent = parseFloat(data.f).toFixed(4);
+    }
+
+    function updateHistogram(hist, sortedKeys) {
+      const barsEl  = document.getElementById('hist-bars');
+      const emptyEl = document.getElementById('hist-empty');
+
+      if (!sortedKeys.length) {
+        emptyEl.style.display = 'flex';
+        barsEl.style.display  = 'none';
+        return;
+      }
+
+      emptyEl.style.display = 'none';
+      barsEl.style.display  = 'flex';
+      barsEl.innerHTML      = '';
+
+      const maxCount = Math.max(...sortedKeys.map(k => hist[String(k)]));
+      // Mostrar hasta 40 barras (agrupa si hay más)
+      const maxBars = 40;
+      const step = Math.max(1, Math.ceil(sortedKeys.length / maxBars));
+
+      for (let i = 0; i < sortedKeys.length; i += step) {
+        const key   = sortedKeys[i];
+        const count = hist[String(key)];
+        const pct   = (count / maxCount) * 100;
+        const bar   = document.createElement('div');
+        bar.className = 'hist-bar';
+        bar.style.height = `${Math.max(2, pct)}%`;
+        bar.title = `Tamaño ${key}: ${count} incendios`;
+        barsEl.appendChild(bar);
+      }
+    }
+
+    // ----------------------------------------------------------------
+    // UI ENABLE/DISABLE
+    // ----------------------------------------------------------------
+    function setSimulationActive(active) {
+      ['btn-step', 'btn-auto', 'btn-delete', 'p-live', 'f-live'].forEach(id => {
+        document.getElementById(id).disabled = !active;
+      });
+      const badge = document.getElementById('status-badge');
+      badge.textContent = active ? '● Activa' : 'Sin simulación';
+      badge.classList.toggle('active', active);
+    }
+
+    // ----------------------------------------------------------------
+    // API CALLS
+    // ----------------------------------------------------------------
+    async function apiCall(method, url, body = null) {
+      const opts = {
+        method,
+        headers: { 'Content-Type': 'application/json' },
+      };
+      if (body) opts.body = JSON.stringify(body);
+      const res = await fetch(url, opts);
+      if (res.status === 204) return null;
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = typeof data === 'object'
+          ? (data.error || data.non_field_errors || JSON.stringify(data))
+          : data;
+        throw new Error(String(msg));
+      }
+      return data;
+    }
+
+    // CREATE
+    async function createSimulation() {
+      if (currentSimId) {
+        if (!confirm('¿Eliminar la simulación actual y crear una nueva?')) return;
+        await deleteSimulation(true);
+      }
+      const size = parseInt(document.getElementById('size').value);
+      const p    = parseFloat(document.getElementById('p-create').value);
+      const f    = parseFloat(document.getElementById('f-create').value);
+
+      setLoading(true);
+      try {
+        const data = await apiCall('POST', '/api/simulations/', { size, p, f });
+        currentSimId = data.id;
+        updateUI(data);
+        setSimulationActive(true);
+        toast('Simulación creada correctamente', 'success');
+      } catch (err) {
+        toast(`Error: ${err.message}`, 'error');
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // STEP
+    async function doStep() {
+      if (!currentSimId) return;
+      const steps = parseInt(document.getElementById('steps-input').value) || 1;
+      setLoading(true);
+      try {
+        const data = await apiCall('POST', `/api/simulations/${currentSimId}/step/`, { steps });
+        updateUI(data);
+      } catch (err) {
+        toast(`Error al avanzar: ${err.message}`, 'error');
+        stopAuto();
+      } finally {
+        setLoading(false);
+      }
+    }
+
+    // AUTO
+    function toggleAuto() {
+      if (autoRunning) stopAuto();
+      else startAuto();
+    }
+
+    function startAuto() {
+      if (!currentSimId) return;
+      autoRunning = true;
+      document.getElementById('btn-auto').textContent  = '⏹ Detener';
+      document.getElementById('btn-auto').className    = 'btn btn-warning';
+      document.getElementById('btn-step').disabled     = true;
+      const interval = parseInt(document.getElementById('speed-select').value);
+      autoInterval = setInterval(doStep, interval);
+    }
+
+    function stopAuto() {
+      autoRunning = false;
+      clearInterval(autoInterval);
+      autoInterval = null;
+      document.getElementById('btn-auto').textContent  = '⟳ Auto';
+      document.getElementById('btn-auto').className    = 'btn btn-success';
+      document.getElementById('btn-step').disabled     = false;
+    }
+
+    function updateAutoSpeed() {
+      if (autoRunning) { stopAuto(); startAuto(); }
+    }
+
+    // PATCH
+    async function patchSimulation() {
+      if (!currentSimId) return;
+      const p = parseFloat(document.getElementById('p-live').value);
+      const f = parseFloat(document.getElementById('f-live').value);
+      try {
+        await apiCall('PATCH', `/api/simulations/${currentSimId}/`, { p, f });
+        toast(`Parámetros actualizados: p=${p.toFixed(3)}, f=${f.toFixed(4)}`, 'success');
+      } catch (err) {
+        toast(`Error al actualizar: ${err.message}`, 'error');
+      }
+    }
+
+    // DELETE
+    async function deleteSimulation(silent = false) {
+      if (!currentSimId) return;
+      stopAuto();
+      try {
+        await apiCall('DELETE', `/api/simulations/${currentSimId}/`);
+        currentSimId = null;
+        setSimulationActive(false);
+        document.getElementById('sim-canvas').style.display = 'none';
+        document.getElementById('canvas-placeholder').style.display = 'flex';
+        document.getElementById('stat-steps').textContent   = '—';
+        document.getElementById('stat-density').textContent = '—';
+        document.getElementById('stat-fires').textContent   = '—';
+        document.getElementById('stat-maxfire').textContent = '—';
+        document.getElementById('sim-id-label').textContent = 'ID: —';
+        document.getElementById('p-live-val').textContent   = '—';
+        document.getElementById('f-live-val').textContent   = '—';
+        document.getElementById('hist-bars').style.display  = 'none';
+        document.getElementById('hist-empty').style.display = 'flex';
+        if (!silent) toast('Simulación eliminada', 'warning');
+      } catch (err) {
+        toast(`Error al eliminar: ${err.message}`, 'error');
+      }
+    }
+
+    // WEATHER
+    async function fetchWeather() {
+      const city = document.getElementById('weather-city').value.trim();
+      if (!city) { toast('Introduce el nombre de una ciudad', 'warning'); return; }
+
+      const btn = document.getElementById('btn-weather');
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner"></span> Consultando...';
+
+      try {
+        const data = await apiCall('GET', `/api/weather/?city=${encodeURIComponent(city)}`);
+        const w    = data.weather;
+        const el   = document.getElementById('weather-result');
+        el.innerHTML = `
+          <div class="weather-row"><span>🌡 Temperatura</span><span>${w.temperature} °C</span></div>
+          <div class="weather-row"><span>💧 Humedad</span><span>${w.relative_humidity} %</span></div>
+          <div class="weather-row"><span>💨 Viento</span><span>${w.wind_speed} km/h</span></div>
+          <div class="weather-suggestion">
+            → p sugerida: ${data.suggested_p} · f sugerida: ${data.suggested_f}
+            <br>
+            <button class="btn btn-success" style="margin-top:8px;width:100%"
+              onclick="applyWeatherParams(${data.suggested_p}, ${data.suggested_f})">
+              Aplicar parámetros
+            </button>
+          </div>`;
+        el.classList.add('visible');
+      } catch (err) {
+        toast(`Error meteorológico: ${err.message}`, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = '⛅ Obtener parámetros';
+      }
+    }
+
+    function applyWeatherParams(p, f) {
+      document.getElementById('p-create').value = p;
+      document.getElementById('p-create-val').textContent = p.toFixed(3);
+      document.getElementById('f-create').value = f;
+      document.getElementById('f-create-val').textContent = f.toFixed(4);
+
+      if (currentSimId) {
+        document.getElementById('p-live').value = p;
+        document.getElementById('p-live-val').textContent = p.toFixed(3);
+        document.getElementById('f-live').value = f;
+        document.getElementById('f-live-val').textContent = f.toFixed(4);
+        patchSimulation();
+      }
+      toast('Parámetros meteorológicos aplicados', 'success');
+    }
+
+    // ----------------------------------------------------------------
+    // KEYBOARD SHORTCUTS
+    // ----------------------------------------------------------------
+    document.addEventListener('keydown', (e) => {
+      if (e.target.tagName === 'INPUT') return;
+      if (e.key === ' ') { e.preventDefault(); if (currentSimId) doStep(); }
+      if (e.key === 'a' || e.key === 'A') { if (currentSimId) toggleAuto(); }
+    });
+  </script>
+</body>
+</html>
